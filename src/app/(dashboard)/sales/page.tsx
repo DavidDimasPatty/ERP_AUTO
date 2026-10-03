@@ -713,7 +713,7 @@ export default function SalesTransactionPage() {
         </div>
 
         {/* Main Grid: Left (Products & List) / Right (Summary & Payment) */}
-        <div style={{ display: 'grid', gridTemplateColumns: '7fr 3fr', gap: '1.5rem', alignItems: 'start' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: '4fr 1fr', gap: '1.5rem', alignItems: 'start' }}>
 
           {/* Left Column */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
@@ -729,6 +729,9 @@ export default function SalesTransactionPage() {
                   onChange={(value) => handleProductSelect(value)}
                   placeholder="Ketik kode atau nama produk..."
                   className="form-select form-input"
+                  optionsMaxHeight={400}
+                  optionsBackground="var(--text-muted)"
+                  optionColor="#ffff"
                 />
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr 1fr 1fr auto', gap: '1rem', alignItems: 'end' }}>
@@ -888,8 +891,8 @@ export default function SalesTransactionPage() {
           {/* Right Column (Payment Sidebar) */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
 
-            <div className="card" style={{ padding: '1.5rem' }}>
-              <h3 style={{ fontSize: '1.1rem', marginBottom: '1.5rem' }}>Ringkasan Pembayaran</h3>
+            <div className="card" style={{ padding: '1rem' }}>
+              <h3 style={{ fontSize: '1.1rem', marginBottom: '1rem' }}>Ringkasan Pembayaran</h3>
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '1rem' }}>
                 <span style={{ color: 'var(--text-secondary)' }}>Subtotal</span>
                 <span style={{ fontWeight: 600 }}>Rp {subtotal.toLocaleString('id-ID')}</span>
@@ -914,17 +917,17 @@ export default function SalesTransactionPage() {
                       const raw = e.target.value.replace(/\D/g, "");
                       setDiscountAmount(Number(raw || 0));
                     }}
-                    style={{ width: '200px', padding: '0.4rem', textAlign: 'right' }} min="0" />
+                    style={{ width: '120px', padding: '0.4rem', textAlign: 'right' }} min="0" />
                 </div>
               </div>
-              <div style={{ borderTop: '1px dashed var(--border-color)', paddingTop: '1.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div style={{ borderTop: '1px dashed var(--border-color)', paddingTop: '1rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <span style={{ fontWeight: 700, fontSize: '1.1rem' }}>Total</span>
-                <span style={{ fontWeight: 800, fontSize: '1.5rem', color: 'var(--primary)' }}>Rp {totalAmount.toLocaleString('id-ID')}</span>
+                <span style={{ fontWeight: 800, fontSize: '1.25rem', color: 'var(--primary)' }}>Rp {totalAmount.toLocaleString('id-ID')}</span>
               </div>
             </div>
 
-            <div className="card" style={{ padding: '1.5rem' }}>
-              <h3 style={{ fontSize: '1.1rem', marginBottom: '1.5rem' }}>Pembayaran</h3>
+            <div className="card" style={{ padding: '1rem' }}>
+              <h3 style={{ fontSize: '1.1rem', marginBottom: '1rem' }}>Pembayaran</h3>
               <div className="form-group">
                 <label className="form-label">Metode Pembayaran</label>
                 <SearchableSelect
@@ -962,7 +965,7 @@ export default function SalesTransactionPage() {
                     const raw = e.target.value.replace(/\D/g, "");
                     setTenderedAmount(raw);
                   }}
-                  style={{ fontSize: '1.2rem', fontWeight: 600 }}
+                  style={{ fontSize: '1rem', fontWeight: 600 }}
                 />
               </div>
               {paymentMethod === 'CASH' && (

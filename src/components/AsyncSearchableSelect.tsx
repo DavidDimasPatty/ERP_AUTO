@@ -20,6 +20,9 @@ interface AsyncSearchableSelectProps {
   placeholder?: string;
   disabled?: boolean;
   className?: string;
+  optionsMaxHeight?: number;
+  optionsBackground?: string;
+  optionColor?:string;
   /** Jumlah ms delay sebelum fetch dipanggil setelah user berhenti mengetik */
   debounceMs?: number;
 }
@@ -33,6 +36,9 @@ export default function AsyncSearchableSelect({
   placeholder = 'Ketik untuk mencari...',
   disabled = false,
   className = '',
+  optionsMaxHeight = 260,
+  optionsBackground = 'var(--bg-primary)',
+  optionColor="#000",
   debounceMs = 300,
 }: AsyncSearchableSelectProps) {
   const [open, setOpen] = useState(false);
@@ -140,12 +146,13 @@ export default function AsyncSearchableSelect({
             zIndex: 9999,
             width: '100%',
             marginTop: '0.25rem',
-            background: 'var(--bg-primary)',
+            background: optionsBackground,
             border: '1px solid var(--border-color)',
             borderRadius: 'var(--radius-md)',
-            maxHeight: '260px',
+            maxHeight: `${optionsMaxHeight}px`,
             overflowY: 'auto',
             boxShadow: '0 10px 24px rgba(0,0,0,0.3)',
+           
           }}
         >
           {isLoading ? (
@@ -170,7 +177,7 @@ export default function AsyncSearchableSelect({
                   border: 'none',
                   background: option.value === value ? 'var(--bg-secondary)' : 'transparent',
                   cursor: 'pointer',
-                  color: option.value === value ? 'var(--primary)' : 'var(--text-primary)',
+                  color: optionColor,
                   fontWeight: option.value === value ? 600 : 400,
                 }}
               >
