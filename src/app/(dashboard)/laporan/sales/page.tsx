@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { exportToCSV } from '@/lib/exportExcel';
-import DataTableClient from '@/components/DataTableClient';
+import ManualDataTable from '@/components/ManualDataTable';
 import * as ThermalPrint from '@/lib/thermalPrint';
 import Swal from 'sweetalert2';
 
@@ -59,12 +59,37 @@ const PRINT_STYLE = `
 .print-header { display: none; }
 `;
 
+interface SalesReportRow {
+  sales_id: number;
+  sales_number: string;
+  date: string;
+  type: string;
+  customer: string;
+  cashier: string;
+  subtotal: number;
+  discount: number;
+  total: number;
+  status: string;
+}
+
 export default function SalesReport() {
   const [start, setStart] = useState('');
   const [end, setEnd] = useState('');
-  const [data, setData] = useState<any[]>([]);
+  const [appliedRange, setAppliedRange] = useState<{ start: string; end: string } | null>(null);
+  const [data, setData] = useState<SalesReportRow[]>([]);
+  const [totalCount, setTotalCount] = useState(0);
+  const [reportTotals, setReportTotals] = useState({ subtotal: 0, discount: 0, total: 0 });
   const [loading, setLoading] = useState(false);
+  const [outputLoading, setOutputLoading] = useState(false);
+  const [reportError, setReportError] = useState('');
+  const [reportPrintData, setReportPrintData] = useState<SalesReportRow[] | null>(null);
+  const [reportPrintRequested, setReportPrintRequested] = useState(false);
   const [printDate, setPrintDate] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const [search, setSearch] = useState('');
+  const [sortKey, setSortKey] = useState('date');
+  const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('desc');
 
   // Selected Transaction Detail State
   const [selectedSaleDetail, setSelectedSaleDetail] = useState<any | null>(null);
@@ -90,42 +115,144 @@ export default function SalesReport() {
     }
   };
 
-  const dataForTable = data.map((item) => ({
-    ...item,
-    _sales_number: getField(item, 'sales_number'),
-    _date: getField(item, 'date'),
-    _type: getField(item, 'type'),
-    _customer: getField(item, 'customer'),
-    _cashier: getField(item, 'cashier'),
-    _subtotal: getField(item, 'subtotal'),
-    _discount: getField(item, 'discount'),
-    _total: getField(item, 'total'),
-    _status: getField(item, 'status'),
-  }));
-
-  const grandTotal = data.reduce((s, i) => s + Number(getField(i, 'total')), 0);
-  const totalSubtotal = data.reduce((s, i) => s + Number(getField(i, 'subtotal')), 0);
-  const totalDiscount = data.reduce((s, i) => s + Number(getField(i, 'discount')), 0);
-
-  const fetchReport = useCallback(async () => {
+  const fetchReport = useCallback(async (signal: AbortSignal) => {
+    if (signal.aborted) return;
     setLoading(true);
     try {
       const params = new URLSearchParams();
-      if (start) params.append('start', start);
-      if (end) params.append('end', end);
-      const res = await fetch(`/api/laporan/sales${params.toString() ? `?${params}` : ''}`);
-      if (res.ok) {
-        const json = await res.json();
-        if (Array.isArray(json)) setData(json);
-      }
-    } catch (e) {
-      console.error(e);
+      params.set('start', appliedRange?.start ?? '');
+      params.set('end', appliedRange?.end ?? '');
+      params.set('page', String(page));
+      params.set('pageSize', String(pageSize));
+      params.set('search', search);
+      params.set('sortBy', sortKey);
+      params.set('sortDirection', sortDirection);
+      const res = await fetch(`/api/laporan/sales?${params}`, { signal });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.message || 'Gagal memuat laporan penjualan.');
+      setData(json.data);
+      setTotalCount(json.totalCount);
+      setReportTotals(json.totals);
+      setReportError('');
+    } catch (error) {
+      if (signal.aborted) return;
+      console.error(error);
+      setData([]);
+      setTotalCount(0);
+      setReportTotals({ subtotal: 0, discount: 0, total: 0 });
+      setReportError(error instanceof Error ? error.message : 'Gagal memuat laporan penjualan.');
     } finally {
-      setLoading(false);
+      if (!signal.aborted) setLoading(false);
     }
-  }, [start, end]);
+  }, [appliedRange, page, pageSize, search, sortKey, sortDirection]);
 
-  useEffect(() => { fetchReport(); }, []);
+  useEffect(() => {
+    if (!appliedRange) return;
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => void fetchReport(controller.signal), 0);
+    return () => {
+      window.clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [appliedRange, fetchReport]);
+
+  const handleShowReport = () => {
+    if (!start && !end) return;
+    if (start && end && start > end) {
+      setReportError('Tanggal awal tidak boleh melewati tanggal akhir.');
+      return;
+    }
+    setReportError('');
+    setLoading(true);
+    setPage(1);
+    setAppliedRange({ start, end });
+  };
+
+  const handleClearFilters = () => {
+    setStart('');
+    setEnd('');
+    setAppliedRange(null);
+    setData([]);
+    setTotalCount(0);
+    setReportTotals({ subtotal: 0, discount: 0, total: 0 });
+    setReportPrintData(null);
+    setReportPrintRequested(false);
+    setLoading(false);
+    setReportError('');
+    setPage(1);
+    setSearch('');
+  };
+
+  const handlePageChange = useCallback((value: number) => {
+    setLoading(true);
+    setPage(value);
+  }, []);
+
+  const handleSearchChange = useCallback((value: string) => {
+    setLoading(true);
+    setSearch(value);
+    setPage(1);
+  }, []);
+
+  const handlePageSizeChange = useCallback((value: number) => {
+    setLoading(true);
+    setPageSize(value);
+    setPage(1);
+  }, []);
+
+  const handleSortChange = useCallback((key: string, direction: 'asc' | 'desc') => {
+    setLoading(true);
+    setSortKey(key);
+    setSortDirection(direction);
+    setPage(1);
+  }, []);
+
+  const fetchAllReportData = async () => {
+    if (!appliedRange) throw new Error('Pilih periode laporan terlebih dahulu.');
+    const params = new URLSearchParams();
+    params.set('start', appliedRange.start);
+    params.set('end', appliedRange.end);
+    params.set('all', 'true');
+    params.set('search', search);
+    params.set('sortBy', sortKey);
+    params.set('sortDirection', sortDirection);
+    const res = await fetch(`/api/laporan/sales?${params}`);
+    const json = await res.json();
+    if (!res.ok) throw new Error(json.message || 'Gagal mengambil seluruh data laporan.');
+    return json.data as SalesReportRow[];
+  };
+
+  const handleExportCSV = async () => {
+    setOutputLoading(true);
+    try {
+      const allData = await fetchAllReportData();
+      const headers = ['No. Penjualan', 'Tanggal & Waktu', 'Jenis', 'Customer', 'Kasir', 'Subtotal (Rp)', 'Diskon (Rp)', 'Total (Rp)', 'Status'];
+      const rows = allData.map(r => [
+        getField(r, 'sales_number'), getField(r, 'date'), getField(r, 'type'),
+        getField(r, 'customer'), getField(r, 'cashier'),
+        getField(r, 'subtotal'), getField(r, 'discount'), getField(r, 'total'), getField(r, 'status'),
+      ]);
+      exportToCSV(`Laporan_Penjualan_${appliedRange?.start || 'semua'}_sd_${appliedRange?.end || 'semua'}`, headers, rows);
+    } catch (error) {
+      console.error(error);
+      setReportError(error instanceof Error ? error.message : 'Gagal mengekspor laporan.');
+    } finally {
+      setOutputLoading(false);
+    }
+  };
+
+  const handlePrint = async () => {
+    setOutputLoading(true);
+    try {
+      setReportPrintData(await fetchAllReportData());
+      setReportPrintRequested(true);
+    } catch (error) {
+      console.error(error);
+      setReportError(error instanceof Error ? error.message : 'Gagal menyiapkan cetak laporan.');
+    } finally {
+      setOutputLoading(false);
+    }
+  };
 
   const handleSelectSale = async (row: any) => {
     setDetailLoading(true);
@@ -155,18 +282,6 @@ export default function SalesReport() {
       setDetailLoading(false);
     }
   };
-
-  const handleExportCSV = () => {
-    const headers = ['No. Penjualan', 'Tanggal & Waktu', 'Jenis', 'Customer', 'Kasir', 'Subtotal (Rp)', 'Diskon (Rp)', 'Total (Rp)', 'Status'];
-    const rows = data.map(r => [
-      getField(r, 'sales_number'), getField(r, 'date'), getField(r, 'type'),
-      getField(r, 'customer'), getField(r, 'cashier'),
-      getField(r, 'subtotal'), getField(r, 'discount'), getField(r, 'total'), getField(r, 'status'),
-    ]);
-    exportToCSV(`Laporan_Penjualan_${start || 'semua'}_sd_${end || 'semua'}`, headers, rows);
-  };
-
-  const handlePrint = () => window.print();
 
   // Print Receipt handler
   const handlePrintReceipt = async (sale: any) => {
@@ -288,9 +403,17 @@ export default function SalesReport() {
   };
 
   useEffect(() => {
+    if (!reportPrintRequested || reportPrintData === null) return;
+    const frame = window.requestAnimationFrame(() => window.print());
+    return () => window.cancelAnimationFrame(frame);
+  }, [reportPrintData, reportPrintRequested]);
+
+  useEffect(() => {
     const afterPrint = () => {
       setIsPrintReceiptReady(false);
       setPrintReceiptData(null);
+      setReportPrintData(null);
+      setReportPrintRequested(false);
       setQzStatus('idle');
       
       // Clean up the dynamic receipt style override if it exists
@@ -335,18 +458,22 @@ export default function SalesReport() {
             <label className="form-label" style={{ fontSize: '0.8rem' }}>Sampai Tanggal</label>
             <input type="date" className="form-input" value={end} onChange={e => setEnd(e.target.value)} />
           </div>
-          <button className="btn btn-primary" onClick={fetchReport} disabled={loading}>
+          <button className="btn btn-primary" onClick={handleShowReport} disabled={loading || outputLoading || (!start && !end)}>
             {loading ? 'Memuat...' : '🔍 Tampilkan'}
           </button>
+          <button className="btn btn-secondary" onClick={handleClearFilters} disabled={outputLoading || (!appliedRange && !start && !end)}>
+            Reset
+          </button>
           <div style={{ marginLeft: 'auto', display: 'flex', gap: '0.5rem' }}>
-            <button className="btn btn-secondary" onClick={handleExportCSV} style={{ color: '#16a34a', borderColor: '#16a34a' }}>
-              📊 Export CSV
+            <button className="btn btn-secondary" onClick={handleExportCSV} disabled={!appliedRange || loading || outputLoading} style={{ color: '#16a34a', borderColor: '#16a34a' }}>
+              {outputLoading ? 'Menyiapkan...' : '📊 Export CSV'}
             </button>
-            <button className="btn btn-primary" onClick={handlePrint}>
+            <button className="btn btn-primary" onClick={handlePrint} disabled={!appliedRange || loading || outputLoading}>
               🖨️ Cetak / PDF
             </button>
           </div>
         </div>
+        {reportError && <div role="alert" style={{ color: 'var(--danger)', fontSize: '0.9rem' }}>{reportError}</div>}
 
         {/* Detail Transaksi View (If selected) */}
         {detailLoading && (
@@ -464,56 +591,65 @@ export default function SalesReport() {
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
             <h3 style={{ fontSize: '1.1rem', margin: 0 }}>Data Transaksi Penjualan</h3>
             <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-              {loading ? 'Memuat...' : `${data.length} transaksi`}
+              {loading ? 'Memuat...' : appliedRange ? `${totalCount} transaksi` : 'Filter tanggal untuk menampilkan data'}
             </span>
           </div>
-          {loading ? (
+          {!appliedRange ? (
+            <div style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>
+              Pilih tanggal awal dan/atau tanggal akhir, lalu tekan Tampilkan.
+            </div>
+          ) : loading ? (
             <div style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>Memuat data...</div>
           ) : (
             <div className="table-container" style={{ border: 'none' }}>
-              <DataTableClient
-                data={dataForTable}
+              <ManualDataTable
+                data={data}
                 columns={[
-                  { title: 'No. Penjualan', data: '_sales_number', className: 'text-center' },
-                  { title: 'Tanggal & Waktu', data: '_date', className: 'text-center' },
-                  { title: 'Jenis', data: '_type', className: 'text-center' },
-                  { title: 'Customer', data: '_customer', className: 'text-center' },
-                  { title: 'Kasir', data: '_cashier', className: 'text-center' },
-                  { title: 'Subtotal (Rp)', data: '_subtotal', className: 'text-center' },
-                  { title: 'Diskon (Rp)', data: '_discount', className: 'text-center' },
-                  { title: 'Total (Rp)', data: '_total', className: 'text-center' },
-                  { title: 'Status', data: '_status', className: 'text-center' },
-                  { title: 'Aksi', data: null, orderable: false, searchable: false, className: 'text-center' },
+                  { title: 'No. Penjualan', value: (row) => getField(row, 'sales_number'), className: 'text-center', sortKey: 'sales_number' },
+                  { title: 'Tanggal & Waktu', value: (row) => getField(row, 'date'), className: 'text-center', sortKey: 'date' },
+                  { title: 'Jenis', value: (row) => getField(row, 'type'), className: 'text-center', sortKey: 'type', render: (row) => <span className="badge" style={{ background: 'rgba(99,102,241,0.1)', color: 'var(--primary)' }}>{getField(row, 'type') || 'BENGKEL'}</span> },
+                  { title: 'Customer', value: (row) => getField(row, 'customer'), className: 'text-center', sortKey: 'customer' },
+                  { title: 'Kasir', value: (row) => getField(row, 'cashier'), className: 'text-center', sortKey: 'cashier' },
+                  { title: 'Subtotal (Rp)', value: (row) => getField(row, 'subtotal'), className: 'text-center', sortKey: 'subtotal', render: (row) => Number(getField(row, 'subtotal')).toLocaleString('id-ID') },
+                  { title: 'Diskon (Rp)', value: (row) => getField(row, 'discount'), className: 'text-center', sortKey: 'discount', render: (row) => Number(getField(row, 'discount')).toLocaleString('id-ID') },
+                  { title: 'Total (Rp)', value: (row) => getField(row, 'total'), className: 'text-center', sortKey: 'total', render: (row) => <span style={{ fontWeight: 600 }}>{Number(getField(row, 'total')).toLocaleString('id-ID')}</span> },
+                  { title: 'Status', value: (row) => getField(row, 'status'), className: 'text-center', sortKey: 'status', render: (row) => <span className="badge badge-success">{getField(row, 'status') || 'PAID'}</span> },
+                  {
+                    title: 'Aksi',
+                    value: () => '',
+                    className: 'text-center',
+                    render: (row) => (
+                      <button
+                        className="btn btn-primary"
+                        style={{ padding: '0.4rem 0.75rem', fontSize: '0.8rem' }}
+                        onClick={() => handleSelectSale(row)}
+                      >
+                        Pilih
+                      </button>
+                    ),
+                  },
                 ]}
-                slots={{
-                  2: (_c, r) => <span className="badge" style={{ background: 'rgba(99,102,241,0.1)', color: 'var(--primary)' }}>{r._type || 'BENGKEL'}</span>,
-                  5: (_c, r) => Number(r._subtotal).toLocaleString('id-ID'),
-                  6: (_c, r) => Number(r._discount).toLocaleString('id-ID'),
-                  7: (_c, r) => <span style={{ fontWeight: 600 }}>{Number(r._total).toLocaleString('id-ID')}</span>,
-                  8: (_c, r) => <span className="badge badge-success">{r._status || 'PAID'}</span>,
-                  9: (_c, r) => (
-                    <button
-                      className="btn btn-primary"
-                      style={{ padding: '0.4rem 0.75rem', fontSize: '0.8rem' }}
-                      onClick={() => handleSelectSale(r)}
-                    >
-                      Pilih
-                    </button>
-                  ),
-                }}
-                className="display table"
-              >
-                <tfoot>
+                totalCount={totalCount}
+                page={page}
+                pageSize={pageSize}
+                search={search}
+                sortKey={sortKey}
+                sortDirection={sortDirection}
+                onPageChange={handlePageChange}
+                onPageSizeChange={handlePageSizeChange}
+                onSearchChange={handleSearchChange}
+                onSortChange={handleSortChange}
+                footer={
                   <tr style={{ background: 'var(--bg-tertiary)', fontWeight: 700 }}>
-                    <td colSpan={5} style={{ textAlign: 'right', padding: '1rem' }}>TOTAL (semua data):</td>
-                    <td style={{ textAlign: 'right', padding: '1rem' }}>Rp {totalSubtotal.toLocaleString('id-ID')}</td>
-                    <td style={{ textAlign: 'right', padding: '1rem' }}>Rp {totalDiscount.toLocaleString('id-ID')}</td>
-                    <td style={{ textAlign: 'right', padding: '1rem', color: 'var(--primary)', fontSize: '1.05rem' }}>Rp {grandTotal.toLocaleString('id-ID')}</td>
+                    <td colSpan={5} style={{ textAlign: 'right', padding: '1rem' }}>TOTAL HASIL:</td>
+                    <td style={{ textAlign: 'right', padding: '1rem' }}>Rp {reportTotals.subtotal.toLocaleString('id-ID')}</td>
+                    <td style={{ textAlign: 'right', padding: '1rem' }}>Rp {reportTotals.discount.toLocaleString('id-ID')}</td>
+                    <td style={{ textAlign: 'right', padding: '1rem', color: 'var(--primary)', fontSize: '1.05rem' }}>Rp {reportTotals.total.toLocaleString('id-ID')}</td>
                     <td></td>
                     <td></td>
                   </tr>
-                </tfoot>
-              </DataTableClient>
+                }
+              />
             </div>
           )}
         </div>
@@ -524,7 +660,7 @@ export default function SalesReport() {
             <h1>MITRA MOTOR</h1>
             <p style={{ margin: '0.2rem 0 0', fontSize: '0.9rem' }}>LAPORAN TRANSAKSI PENJUALAN</p>
             <p style={{ margin: 0, fontSize: '0.8rem', color: '#555' }}>
-              Periode: {start || 'Semua'} s/d {end || 'Semua'}
+              Periode: {appliedRange?.start || 'Semua'} s/d {appliedRange?.end || 'Semua'}
               &nbsp;|&nbsp;
               Dicetak: {printDate}
             </p>
@@ -545,7 +681,7 @@ export default function SalesReport() {
               </tr>
             </thead>
             <tbody>
-              {data.map((row, idx) => (
+              {(reportPrintData ?? []).map((row, idx) => (
                 <tr key={idx}>
                   <td>{idx + 1}</td>
                   <td style={{ fontWeight: 600, textAlign: 'center' }}>{getField(row, 'sales_number') || '-'}</td>
@@ -563,15 +699,15 @@ export default function SalesReport() {
             <tfoot>
               <tr>
                 <td colSpan={6} style={{ textAlign: 'right' }}>TOTAL PENJUALAN:</td>
-                <td style={{ textAlign: 'center' }}>Rp {totalSubtotal.toLocaleString('id-ID')}</td>
-                <td style={{ textAlign: 'center' }}>Rp {totalDiscount.toLocaleString('id-ID')}</td>
-                <td style={{ textAlign: 'center' }}>Rp {grandTotal.toLocaleString('id-ID')}</td>
+                <td style={{ textAlign: 'center' }}>Rp {reportTotals.subtotal.toLocaleString('id-ID')}</td>
+                <td style={{ textAlign: 'center' }}>Rp {reportTotals.discount.toLocaleString('id-ID')}</td>
+                <td style={{ textAlign: 'center' }}>Rp {reportTotals.total.toLocaleString('id-ID')}</td>
                 <td></td>
               </tr>
             </tfoot>
           </table>
           <p style={{ marginTop: '1rem', fontSize: '0.75rem', color: '#555' }}>
-            Total {data.length} transaksi
+            Total {reportPrintData?.length ?? 0} transaksi
           </p>
         </div>
 
