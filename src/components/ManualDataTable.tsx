@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 
 export interface ManualDataTableColumn<T> {
   title: string;
@@ -42,9 +42,22 @@ export default function ManualDataTable<T>({
   onSortChange,
 }: ManualDataTableProps<T>) {
   const [searchInput, setSearchInput] = useState(search);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const pageCount = Math.ceil(totalCount / pageSize);
   const firstItem = totalCount === 0 ? 0 : (page - 1) * pageSize + 1;
   const lastItem = Math.min(page * pageSize, totalCount);
+
+  useEffect(() => {
+    if (!search) return;
+    const frame = window.requestAnimationFrame(() => {
+      const input = searchInputRef.current;
+      if (!input) return;
+      input.focus();
+      const caretPosition = input.value.length;
+      input.setSelectionRange(caretPosition, caretPosition);
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [search]);
 
   useEffect(() => {
     const timeout = window.setTimeout(() => {
@@ -76,6 +89,7 @@ export default function ManualDataTable<T>({
         <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: 'var(--text-muted)', fontSize: '0.85rem' }}>
           Cari:
           <input
+            ref={searchInputRef}
             type="search"
             value={searchInput}
             onChange={(event) => setSearchInput(event.target.value)}

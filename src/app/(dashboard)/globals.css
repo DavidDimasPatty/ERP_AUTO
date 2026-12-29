@@ -4,9 +4,10 @@
 :root {
   --primary: #6366f1;
   --radius-md: 0.5rem;
-  --border-color: #e5e7eb;
-  --bg-primary: #f9fafb;
-  --bg-tertiary: #f3f4f6;
+  --border-color: #c4c9d1;
+  --bg-primary: rgb(209, 213, 219);
+  --bg-secondary: rgb(209, 213, 219);
+  --bg-tertiary: rgb(209, 213, 219);
   --text-muted: #6b7280;
   --text-secondary: #4b5563;
   --danger-light: #fee2e2;

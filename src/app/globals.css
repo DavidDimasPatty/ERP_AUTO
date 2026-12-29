@@ -1,14 +1,14 @@
 @import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap');
 
 :root {
-  /* Dark Mode Default Theme (Midnight Neon) */
-  --bg-primary: #0b0f19;
-  --bg-secondary: #111827;
-  --bg-tertiary: #1f2937;
-  --border-color: #374151;
-  --text-primary: #f3f4f6;
-  --text-secondary: #9ca3af;
-  --text-muted: #6b7280;
+  /* Neutral gray theme */
+  --bg-primary: rgb(209, 213, 219);
+  --bg-secondary: rgb(209, 213, 219);
+  --bg-tertiary: rgb(209, 213, 219);
+  --border-color: #c4c9d1;
+  --text-primary: #111827;
+  --text-secondary: #374151;
+  --text-muted: #4b5563;
 
   --primary: #b32525;
   /* Indigo */
@@ -31,9 +31,9 @@
   --danger-hover: #dc2626;
   --danger-light: rgba(239, 68, 68, 0.1);
 
-  --card-bg: rgba(17, 24, 39, 0.7);
-  --card-border: rgba(255, 255, 255, 0.05);
-  --glass-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.37);
+  --card-bg: rgb(229, 231, 235);
+  --card-border: rgba(0, 0, 0, 0.06);
+  --glass-shadow: 0 8px 32px 0 rgba(15, 23, 42, 0.08);
   --card-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
 
   --font-sans: 'Plus Jakarta Sans', sans-serif;
@@ -49,20 +49,20 @@
 /* Light theme options in case user triggers browser overrides */
 @media (prefers-color-scheme: light) {
   :root {
-    --bg-primary: #f8fafc;
-    --bg-secondary: #ffffff;
-    --bg-tertiary: #f1f5f9;
-    --border-color: #e2e8f0;
-    --text-primary: #0f172a;
-    --text-secondary: #475569;
-    --text-muted: #94a3b8;
+    --bg-primary: rgb(209, 213, 219);
+    --bg-secondary: rgb(209, 213, 219);
+    --bg-tertiary: rgb(209, 213, 219);
+    --border-color: #c4c9d1;
+    --text-primary: #111827;
+    --text-secondary: #374151;
+    --text-muted: #4b5563;
 
     --primary: #b32525;
     --primary-hover: #b32525;
     --primary-light: rgba(79, 70, 229, 0.08);
     --primary-glow: rgba(79, 70, 229, 0.15);
 
-    --card-bg: rgba(255, 255, 255, 0.85);
+    --card-bg: rgb(229, 231, 235);
     --card-border: rgba(0, 0, 0, 0.06);
     --glass-shadow: 0 8px 32px 0 rgba(15, 23, 42, 0.08);
   }

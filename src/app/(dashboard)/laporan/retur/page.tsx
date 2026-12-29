@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { exportToCSV } from '@/lib/exportExcel';
-import DataTableClient from '@/components/DataTableClient';
+import ManualDataTable from '@/components/ManualDataTable';
 
 const PRINT_STYLE = `
 @media print {
@@ -59,9 +59,21 @@ const PRINT_STYLE = `
 export default function ReturReport() {
   const [start, setStart] = useState('');
   const [end, setEnd] = useState('');
+  const [appliedRange, setAppliedRange] = useState<{ start: string; end: string } | null>(null);
   const [data, setData] = useState<any[]>([]);
+  const [totalCount, setTotalCount] = useState(0);
+  const [reportTotals, setReportTotals] = useState({ total_items: 0, total_quantity: 0 });
   const [loading, setLoading] = useState(false);
+  const [outputLoading, setOutputLoading] = useState(false);
+  const [reportError, setReportError] = useState('');
+  const [printData, setPrintData] = useState<any[] | null>(null);
+  const [printRequested, setPrintRequested] = useState(false);
   const [printDate, setPrintDate] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const [search, setSearch] = useState('');
+  const [sortKey, setSortKey] = useState('date');
+  const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('desc');
   useEffect(() => {
     setPrintDate(
       new Date().toLocaleString('id-ID', {
@@ -84,50 +96,158 @@ export default function ReturReport() {
     }
   };
 
-  const dataForTable = data.map((item) => ({
-    ...item,
-    _sales_return_number: getField(item, 'sales_return_number'),
-    _date: getField(item, 'date'),
-    _sales_number: getField(item, 'sales_number'),
-    _customer: getField(item, 'customer'),
-    _total_items: getField(item, 'total_items'),
-    _total_quantity: getField(item, 'total_quantity'),
-    _operator: getField(item, 'operator'),
-    _status: getField(item, 'status'),
-    _reason: getField(item, 'reason'),
-  }));
-
-  const totalItems = data.reduce((s, i) => s + Number(getField(i, 'total_items')), 0);
-  const totalQuantity = data.reduce((s, i) => s + Number(getField(i, 'total_quantity')), 0);
-
-  const fetchReport = useCallback(async () => {
+  const fetchReport = useCallback(async (signal: AbortSignal) => {
+    if (signal.aborted) return;
     setLoading(true);
     try {
       const params = new URLSearchParams();
-      if (start) params.append('start', start);
-      if (end) params.append('end', end);
-      const res = await fetch(`/api/laporan/retur${params.toString() ? `?${params}` : ''}`);
-      if (res.ok) {
-        const json = await res.json();
-        if (Array.isArray(json)) setData(json);
-      }
-    } catch (e) { console.error(e); }
-    finally { setLoading(false); }
-  }, [start, end]);
+      params.set('start', appliedRange?.start ?? '');
+      params.set('end', appliedRange?.end ?? '');
+      params.set('page', String(page));
+      params.set('pageSize', String(pageSize));
+      params.set('search', search);
+      params.set('sortBy', sortKey);
+      params.set('sortDirection', sortDirection);
+      const res = await fetch(`/api/laporan/retur?${params}`, { signal });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.message || 'Gagal memuat laporan retur.');
+      setData(json.data);
+      setTotalCount(json.totalCount);
+      setReportTotals(json.totals);
+      setReportError('');
+    } catch (error) {
+      if (signal.aborted) return;
+      console.error(error);
+      setData([]);
+      setTotalCount(0);
+      setReportTotals({ total_items: 0, total_quantity: 0 });
+      setReportError(error instanceof Error ? error.message : 'Gagal memuat laporan retur.');
+    } finally {
+      if (!signal.aborted) setLoading(false);
+    }
+  }, [appliedRange, page, pageSize, search, sortKey, sortDirection]);
 
-  useEffect(() => { fetchReport(); }, []);
+  useEffect(() => {
+    if (!appliedRange) return;
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => void fetchReport(controller.signal), 0);
+    return () => {
+      window.clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [appliedRange, fetchReport]);
 
-  const handleExportCSV = () => {
+  const handleShowReport = () => {
+    if (!start && !end) return;
+    if (start && end && start > end) {
+      setReportError('Tanggal awal tidak boleh melewati tanggal akhir.');
+      return;
+    }
+    setReportError('');
+    setLoading(true);
+    setPage(1);
+    setAppliedRange({ start, end });
+  };
+
+  const handleClearFilters = () => {
+    setStart('');
+    setEnd('');
+    setAppliedRange(null);
+    setData([]);
+    setTotalCount(0);
+    setReportTotals({ total_items: 0, total_quantity: 0 });
+    setPrintData(null);
+    setPrintRequested(false);
+    setReportError('');
+    setPage(1);
+    setSearch('');
+  };
+
+  const handlePageChange = useCallback((value: number) => {
+    setLoading(true);
+    setPage(value);
+  }, []);
+
+  const handleSearchChange = useCallback((value: string) => {
+    setLoading(true);
+    setSearch(value);
+    setPage(1);
+  }, []);
+
+  const handlePageSizeChange = useCallback((value: number) => {
+    setLoading(true);
+    setPageSize(value);
+    setPage(1);
+  }, []);
+
+  const handleSortChange = useCallback((key: string, direction: 'asc' | 'desc') => {
+    setLoading(true);
+    setSortKey(key);
+    setSortDirection(direction);
+    setPage(1);
+  }, []);
+
+  const fetchAllReportData = async () => {
+    if (!appliedRange) throw new Error('Pilih periode laporan terlebih dahulu.');
+    const params = new URLSearchParams();
+    params.set('start', appliedRange.start);
+    params.set('end', appliedRange.end);
+    params.set('all', 'true');
+    params.set('search', search);
+    params.set('sortBy', sortKey);
+    params.set('sortDirection', sortDirection);
+    const res = await fetch(`/api/laporan/retur?${params}`);
+    const json = await res.json();
+    if (!res.ok) throw new Error(json.message || 'Gagal mengambil seluruh data laporan.');
+    return json.data as any[];
+  };
+
+  const handleExportCSV = async () => {
+    setOutputLoading(true);
+    try {
+      const allData = await fetchAllReportData();
     const headers = ['No. Retur', 'Tanggal & Waktu', 'No. Penjualan', 'Customer', 'Total Item', 'Jumlah Qty', 'Operator', 'Status', 'Alasan Retur'];
-    const rows = data.map(r => [
+      const rows = allData.map(r => [
       getField(r, 'sales_return_number'), getField(r, 'date'), getField(r, 'sales_number'),
       getField(r, 'customer'), getField(r, 'total_items'), getField(r, 'total_quantity'),
       getField(r, 'operator'), getField(r, 'status'), getField(r, 'reason'),
     ]);
-    exportToCSV(`Laporan_Retur_${start || 'semua'}_sd_${end || 'semua'}`, headers, rows);
+      exportToCSV(`Laporan_Retur_${appliedRange?.start || 'semua'}_sd_${appliedRange?.end || 'semua'}`, headers, rows);
+    } catch (error) {
+      console.error(error);
+      setReportError(error instanceof Error ? error.message : 'Gagal mengekspor laporan.');
+    } finally {
+      setOutputLoading(false);
+    }
   };
 
-  const handlePrint = () => window.print();
+  const handlePrint = async () => {
+    setOutputLoading(true);
+    try {
+      setPrintData(await fetchAllReportData());
+      setPrintRequested(true);
+    } catch (error) {
+      console.error(error);
+      setReportError(error instanceof Error ? error.message : 'Gagal menyiapkan cetak laporan.');
+    } finally {
+      setOutputLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!printRequested || printData === null) return;
+    const frame = window.requestAnimationFrame(() => window.print());
+    return () => window.cancelAnimationFrame(frame);
+  }, [printData, printRequested]);
+
+  useEffect(() => {
+    const afterPrint = () => {
+      setPrintData(null);
+      setPrintRequested(false);
+    };
+    window.addEventListener('afterprint', afterPrint);
+    return () => window.removeEventListener('afterprint', afterPrint);
+  }, []);
 
   return (
     <>
@@ -153,65 +273,71 @@ export default function ReturReport() {
             <label className="form-label" style={{ fontSize: '0.8rem' }}>Sampai Tanggal</label>
             <input type="date" className="form-input" value={end} onChange={e => setEnd(e.target.value)} />
           </div>
-          <button className="btn btn-primary" onClick={fetchReport} disabled={loading} style={{}}>
+          <button className="btn btn-primary" onClick={handleShowReport} disabled={loading || outputLoading || (!start && !end)}>
             {loading ? 'Memuat...' : '🔍 Tampilkan'}
           </button>
+          <button className="btn btn-secondary" onClick={handleClearFilters} disabled={outputLoading || (!appliedRange && !start && !end)}>
+            Reset
+          </button>
           <div style={{ marginLeft: 'auto', display: 'flex', gap: '0.5rem' }}>
-            <button className="btn btn-secondary" onClick={handleExportCSV} style={{ color: '#16a34a', borderColor: '#16a34a' }}>
-              📊 Export CSV
+            <button className="btn btn-secondary" onClick={handleExportCSV} disabled={!appliedRange || loading || outputLoading} style={{ color: '#16a34a', borderColor: '#16a34a' }}>
+              {outputLoading ? 'Menyiapkan...' : '📊 Export CSV'}
             </button>
-            <button className="btn btn-primary" onClick={handlePrint}>
+            <button className="btn btn-primary" onClick={handlePrint} disabled={!appliedRange || loading || outputLoading}>
               🖨️ Cetak / PDF
             </button>
           </div>
         </div>
+        {reportError && <div role="alert" style={{ color: 'var(--danger)', fontSize: '0.9rem' }}>{reportError}</div>}
 
         {/* DataTable view (screen only) */}
         <div className="card report-view" style={{ padding: '1.5rem' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
             <h3 style={{ fontSize: '1.1rem', margin: 0 }}>Data Retur Penjualan</h3>
             <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-              {loading ? 'Memuat...' : `${data.length} retur`}
+              {loading ? 'Memuat...' : appliedRange ? `${totalCount} retur` : 'Filter tanggal untuk menampilkan data'}
             </span>
           </div>
-          {loading ? (
+          {!appliedRange ? (
+            <div style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>
+              Pilih tanggal awal dan/atau tanggal akhir, lalu tekan Tampilkan.
+            </div>
+          ) : loading ? (
             <div style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>Memuat data...</div>
           ) : (
             <div className="table-container" style={{ border: 'none' }}>
-              <DataTableClient
-                data={dataForTable}
+              <ManualDataTable
+                data={data}
                 columns={[
-                  { title: 'No. Retur', data: '_sales_return_number', className: 'text-center' },
-                  { title: 'Tanggal & Waktu', data: '_date', className: 'text-center' },
-                  { title: 'No. Penjualan', data: '_sales_number', className: 'text-center' },
-                  { title: 'Customer', data: '_customer', className: 'text-center' },
-                  { title: 'Item Retur', data: '_total_items', className: 'text-center' },
-                  { title: 'Qty Retur', data: '_total_quantity', className: 'text-center' },
-                  { title: 'Operator', data: '_operator', className: 'text-center' },
-                  { title: 'Status', data: '_status', className: 'text-center' },
-                  { title: 'Alasan Retur', data: '_reason', className: 'text-center' },
+                  { title: 'No. Retur', value: (row) => getField(row, 'sales_return_number'), className: 'text-center', sortKey: 'sales_return_number', render: (row) => <span style={{ fontWeight: 600 }}>{getField(row, 'sales_return_number') || '-'}</span> },
+                  { title: 'Tanggal & Waktu', value: (row) => getField(row, 'date'), className: 'text-center', sortKey: 'date' },
+                  { title: 'No. Penjualan', value: (row) => getField(row, 'sales_number'), className: 'text-center', sortKey: 'sales_number' },
+                  { title: 'Customer', value: (row) => getField(row, 'customer'), className: 'text-center', sortKey: 'customer' },
+                  { title: 'Item Retur', value: (row) => getField(row, 'total_items'), className: 'text-center', render: (row) => Number(getField(row, 'total_items')).toLocaleString('id-ID') },
+                  { title: 'Qty Retur', value: (row) => getField(row, 'total_quantity'), className: 'text-center', render: (row) => Number(getField(row, 'total_quantity')).toLocaleString('id-ID') },
+                  { title: 'Operator', value: (row) => getField(row, 'operator'), className: 'text-center', sortKey: 'operator' },
+                  { title: 'Status', value: (row) => getField(row, 'status'), className: 'text-center', sortKey: 'status', render: (row) => <span className="badge" style={{ background: getField(row, 'status') === 'COMPLETED' ? 'rgba(34,197,94,0.14)' : 'rgba(107,114,128,0.16)', color: getField(row, 'status') === 'COMPLETED' ? '#16a34a' : '#374151' }}>{getField(row, 'status') || '-'}</span> },
+                  { title: 'Alasan Retur', value: (row) => getField(row, 'reason'), className: 'text-center', sortKey: 'reason' },
                 ]}
-                slots={{
-                  0: (_c, r) => <span style={{ fontWeight: 600 }}>{r._sales_return_number || '-'}</span>,
-                  4: (_c, r) => Number(r._total_items || 0).toLocaleString('id-ID'),
-                  5: (_c, r) => Number(r._total_quantity || 0).toLocaleString('id-ID'),
-                  7: (_c, r) => (
-                    <span className="badge" style={{ background: r._status === 'COMPLETED' ? 'rgba(34,197,94,0.14)' : 'rgba(107,114,128,0.16)', color: r._status === 'COMPLETED' ? '#16a34a' : '#374151' }}>
-                      {r._status || '-'}
-                    </span>
-                  ),
-                }}
-                className="display table"
-              >
-                <tfoot>
+                totalCount={totalCount}
+                page={page}
+                pageSize={pageSize}
+                search={search}
+                sortKey={sortKey}
+                sortDirection={sortDirection}
+                onPageChange={handlePageChange}
+                onPageSizeChange={handlePageSizeChange}
+                onSearchChange={handleSearchChange}
+                onSortChange={handleSortChange}
+                footer={
                   <tr style={{ background: 'var(--bg-tertiary)', fontWeight: 700 }}>
-                    <td colSpan={4} style={{ textAlign: 'right', padding: '1rem' }}>TOTAL (semua data):</td>
-                    <td style={{ textAlign: 'right', padding: '1rem' }}>{totalItems.toLocaleString('id-ID')}</td>
-                    <td style={{ textAlign: 'right', padding: '1rem' }}>{totalQuantity.toLocaleString('id-ID')}</td>
+                    <td colSpan={4} style={{ textAlign: 'right', padding: '1rem' }}>TOTAL HASIL:</td>
+                    <td style={{ textAlign: 'right', padding: '1rem' }}>{reportTotals.total_items.toLocaleString('id-ID')}</td>
+                    <td style={{ textAlign: 'right', padding: '1rem' }}>{reportTotals.total_quantity.toLocaleString('id-ID')}</td>
                     <td colSpan={3}></td>
                   </tr>
-                </tfoot>
-              </DataTableClient>
+                }
+              />
             </div>
           )}
         </div>
@@ -222,7 +348,7 @@ export default function ReturReport() {
             <h1>MITRA MOTOR</h1>
             <p style={{ margin: '0.2rem 0 0', fontSize: '0.9rem' }}>LAPORAN RETUR PENJUALAN</p>
             <p style={{ margin: 0, fontSize: '0.8rem', color: '#555' }}>
-              Periode: {start || 'Semua'} s/d {end || 'Semua'}
+              Periode: {appliedRange?.start || 'Semua'} s/d {appliedRange?.end || 'Semua'}
               &nbsp;|&nbsp;
               Dicetak: {printDate}
             </p>
@@ -243,7 +369,7 @@ export default function ReturReport() {
               </tr>
             </thead>
             <tbody>
-              {data.map((row, idx) => (
+              {(printData ?? []).map((row, idx) => (
                 <tr key={idx}>
                   <td>{idx + 1}</td>
                   <td style={{ fontWeight: 600, textAlign: 'center' }}>{getField(row, 'sales_return_number') || '-'}</td>
@@ -260,13 +386,14 @@ export default function ReturReport() {
             </tbody>
             <tfoot>
               <tr>
-                <td colSpan={5} style={{ textAlign: 'right' }}>TOTAL RETUR: {data.length} transaksi</td>
-                <td style={{ textAlign: 'right' }}>{totalItems.toLocaleString('id-ID')}</td>
-                <td style={{ textAlign: 'right' }}>{totalQuantity.toLocaleString('id-ID')}</td>
+                <td colSpan={5} style={{ textAlign: 'right' }}>TOTAL RETUR:</td>
+                <td style={{ textAlign: 'right' }}>{reportTotals.total_items.toLocaleString('id-ID')}</td>
+                <td style={{ textAlign: 'right' }}>{reportTotals.total_quantity.toLocaleString('id-ID')}</td>
                 <td colSpan={3}></td>
               </tr>
             </tfoot>
           </table>
+          <p style={{ marginTop: '1rem', fontSize: '0.75rem', color: '#555' }}>Total {printData?.length ?? 0} transaksi</p>
         </div>
 
       </div>

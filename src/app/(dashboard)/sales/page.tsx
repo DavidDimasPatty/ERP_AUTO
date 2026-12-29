@@ -704,6 +704,8 @@ export default function SalesTransactionPage() {
                   onChange={(value) => setSelectedCustomer(value)}
                   placeholder="Ketik nama atau kode customer..."
                   className="form-select form-input"
+                  optionsMaxHeight={360}
+                  zIndex={2147483647}
                 />
               </div>
             </div>
@@ -730,8 +732,9 @@ export default function SalesTransactionPage() {
                   placeholder="Ketik kode atau nama produk..."
                   className="form-select form-input"
                   optionsMaxHeight={400}
-                  optionsBackground="var(--text-muted)"
-                  optionColor="#ffff"
+                  optionsBackground="rgb(156, 163, 175)"
+                  optionColor="#111827"
+                  selectedOptionBackground="rgba(17, 24, 39, 0.16)"
                 />
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr 1fr 1fr auto', gap: '1rem', alignItems: 'end' }}>
